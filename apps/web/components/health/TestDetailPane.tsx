@@ -32,13 +32,11 @@ export function TestDetailPane({
   trend,
   category,
   viewingDate,
-  onBack,
   className,
 }: {
   trend: TestTrend | undefined;
   category: HealthCategory | undefined;
   viewingDate: string | null;
-  onBack?: () => void;
   className?: string;
 }) {
   const [askOpen, setAskOpen] = useState(false);
@@ -53,7 +51,10 @@ export function TestDetailPane({
     );
   }
 
-  const points = trend.points;
+  // Everything below — the value, change, trend graph and recent results — is
+  // scoped to the test-history scrubber's date, so moving it redraws the graph.
+  const asOf = trend.points.filter((point) => !viewingDate || !point.collectionDate || point.collectionDate <= viewingDate);
+  const points = asOf.length > 0 ? asOf : trend.points;
   let current = points.length > 0 ? points[0]! : null;
   let currentIndex = 0;
   for (let i = 0; i < points.length; i++) {
@@ -68,20 +69,7 @@ export function TestDetailPane({
   const recentPoints = [...points].reverse().slice(0, 6);
 
   return (
-    <section className={cn("overflow-y-auto", className)}>
-      {onBack ? (
-        <button
-          type="button"
-          onClick={onBack}
-          className="mb-3 flex items-center gap-1.5 text-sm font-medium text-[var(--color-text-muted)] sm:hidden"
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M15 6l-6 6 6 6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          Back to tests
-        </button>
-      ) : null}
-
+    <section className={className}>
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-[11px] font-bold tracking-wide text-[var(--color-text-faint)] uppercase">
@@ -94,18 +82,19 @@ export function TestDetailPane({
             {trend.canonicalTestName}
           </h2>
         </div>
-        {current ? <StatusPill result={current} /> : null}
       </div>
 
       {current ? (
-        <>
-          <div className="mt-4 flex flex-wrap items-baseline gap-3">
+        <div className="mt-4 grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.25fr)]">
+          <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-3">
             <p className="font-mono text-[38px] leading-none font-semibold text-[var(--color-text)]">
               {current.value}
               <span className="ml-2 font-sans text-sm font-medium text-[var(--color-text-faint)]">
                 {current.unit}
               </span>
             </p>
+            <StatusPill result={current} />
             {trendResult && trendResult.direction !== "flat" ? (
               <span
                 className={cn(
@@ -136,7 +125,7 @@ export function TestDetailPane({
             · {points.length} result{points.length === 1 ? "" : "s"} on file
           </p>
 
-          <div className="mt-6 max-w-[540px]">
+          <div className="mt-6">
             <VisualRange
               result={{
                 value: current.value,
@@ -148,7 +137,7 @@ export function TestDetailPane({
             />
           </div>
 
-          <div className="mt-5 flex max-w-[540px] gap-2.5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-accent-tint)] p-4">
+          <div className="mt-5 flex gap-2.5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-accent-tint)] p-4">
             <svg
               width="15"
               height="15"
@@ -167,18 +156,11 @@ export function TestDetailPane({
             </p>
           </div>
 
-          <div className="mt-7 max-w-[780px]">
-            <TrendPanel
-              testName={trend.canonicalTestName}
-              points={points}
-              unit={trend.unit}
-              referenceLow={trend.referenceLow}
-              referenceHigh={trend.referenceHigh}
-            />
+          <div className="mt-5">
             <button
               type="button"
               onClick={() => setAskOpen((v) => !v)}
-              className="mt-4 inline-flex items-center gap-2 rounded-full bg-[var(--color-brand)] px-4 py-2.5 text-[12.5px] font-semibold text-[var(--color-brand-foreground)] hover:opacity-90"
+              className="inline-flex items-center gap-2 rounded-full bg-[var(--color-brand)] px-4 py-2.5 text-[12.5px] font-semibold text-[var(--color-brand-foreground)] hover:opacity-90"
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
                 <path d="M21 11.5a8.4 8.4 0 01-8.5 8.4 8.5 8.5 0 01-4-1L3 20l1.1-5.5a8.4 8.4 0 1116.9-3Z" />
@@ -187,9 +169,18 @@ export function TestDetailPane({
             </button>
             {askOpen ? <ExplainPanel resultId={current.id} /> : null}
           </div>
+          </div>
 
+          <div className="min-w-0">
+            <TrendPanel
+              testName={trend.canonicalTestName}
+              points={points}
+              unit={trend.unit}
+              referenceLow={trend.referenceLow}
+              referenceHigh={trend.referenceHigh}
+            />
           {recentPoints.length > 1 ? (
-            <div className="mt-8 max-w-[620px] pb-2">
+            <div className="mt-7 pb-2">
               <h3 className="font-display text-[15px] font-medium text-[var(--color-text)]">Recent results</h3>
               <table className="mt-2.5 w-full border-collapse">
                 <thead>
@@ -246,7 +237,8 @@ export function TestDetailPane({
               </table>
             </div>
           ) : null}
-        </>
+          </div>
+        </div>
       ) : (
         <p className="mt-6 text-sm text-[var(--color-text-faint)]">No result recorded yet as of this date.</p>
       )}

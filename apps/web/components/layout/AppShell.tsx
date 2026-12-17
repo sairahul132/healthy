@@ -55,7 +55,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen bg-[var(--color-bg)]">
-      <aside className="relative hidden w-[235px] shrink-0 flex-col overflow-hidden bg-gradient-to-b from-[var(--color-brand)] to-[var(--color-brand-hover)] shadow-[10px_0_32px_-16px_rgb(var(--shadow-color)/0.4)] md:flex">
+      <aside className="sticky top-0 hidden h-screen w-[235px] shrink-0 flex-col self-start overflow-hidden bg-gradient-to-b from-[var(--color-brand)] to-[var(--color-brand-hover)] shadow-[10px_0_32px_-16px_rgb(var(--shadow-color)/0.4)] md:flex">
         <div
           aria-hidden="true"
           className="absolute inset-x-0 top-0 h-[2px] opacity-70"

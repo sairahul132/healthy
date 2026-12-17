@@ -28,7 +28,38 @@ _CONVERSIONS: dict[str, dict[str, tuple[float, str]]] = {
     "UREA": {"mg/dl": (0.357, "mmol/L")},
     "BILI": {"mg/dl": (17.1, "µmol/L")},
     "HGB": {"g/dl": (10.0, "g/L")},
+    # Counts are reported per cu mm (= per µL) by most Indian labs; the
+    # registry's canonical unit is 10^3/µL.
+    "WBC": {
+        "cells/cu": (0.001, "10^3/µL"),
+        "cells/cumm": (0.001, "10^3/µL"),
+        "cells/cu mm": (0.001, "10^3/µL"),
+        "cells/µl": (0.001, "10^3/µL"),
+        "cells/ul": (0.001, "10^3/µL"),
+        "/cumm": (0.001, "10^3/µL"),
+        "/µl": (0.001, "10^3/µL"),
+        "/ul": (0.001, "10^3/µL"),
+    },
+    "PLT": {
+        "lakhs/cu": (100.0, "10^3/µL"),
+        "lakhs/cumm": (100.0, "10^3/µL"),
+        "lakhs/cu mm": (100.0, "10^3/µL"),
+        "lakh/cumm": (100.0, "10^3/µL"),
+        "lakh/cu": (100.0, "10^3/µL"),
+        "cells/cu": (0.001, "10^3/µL"),
+        "cells/cumm": (0.001, "10^3/µL"),
+        "/cumm": (0.001, "10^3/µL"),
+        "/µl": (0.001, "10^3/µL"),
+    },
 }
+
+
+def conversion_factor(canonical_code: str, unit: str) -> float:
+    """Multiplier taking a value in `unit` to its canonical unit (1.0 when
+    there is no known conversion). Used to put a reference range on the same
+    scale as `normalize`d values."""
+    entry = _CONVERSIONS.get(canonical_code, {}).get(unit.strip().lower())
+    return entry[0] if entry else 1.0
 
 
 @dataclass(frozen=True)

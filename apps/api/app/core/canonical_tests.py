@@ -70,7 +70,7 @@ CANONICAL_TESTS: tuple[CanonicalTest, ...] = (
     CanonicalTest("MCH", "MCH", "blood", "pg", 27, 32, ("mch",)),
     CanonicalTest("MCHC", "MCHC", "blood", "g/dl", 30, 35, ("mchc",)),
     CanonicalTest("RDW", "RDW", "blood", "%", 11.6, 14, ("rdw (cv)", "rdw(cv)", "rdw")),
-    CanonicalTest("ESR", "ESR (First Hour)", "blood", "mm", 1, 10, ("first hr", "esr")),
+    CanonicalTest("ESR", "ESR (First Hour)", "blood", "mm", 1, 10, ("first hr", "first hour", "esr")),
     CanonicalTest(
         "NEUT",
         "Neutrophils",
@@ -92,7 +92,7 @@ CANONICAL_TESTS: tuple[CanonicalTest, ...] = (
         "mg/dL",
         None,
         200,
-        ("total cholesterol", "cholesterol total", "tchol", "cholesterol"),
+        ("total cholesterol", "total cholestrol", "cholesterol total", "tchol", "cholesterol"),
     ),
     CanonicalTest(
         "LDL",
@@ -101,7 +101,7 @@ CANONICAL_TESTS: tuple[CanonicalTest, ...] = (
         "mg/dL",
         None,
         100,
-        ("l.d.l cholesterol", "ldl cholesterol", "ldl-c", "ldl"),
+        ("l.d.l cholesterol", "l.d.l cholestrol", "ldl cholesterol", "ldl-c", "ldl"),
     ),
     CanonicalTest(
         "HDL",
@@ -110,7 +110,7 @@ CANONICAL_TESTS: tuple[CanonicalTest, ...] = (
         "mg/dL",
         40,
         None,
-        ("h.d.l cholesterol", "hdl cholesterol", "hdl-c", "hdl"),
+        ("h.d.l cholesterol", "h.d.l cholestrol", "hdl cholesterol", "hdl-c", "hdl"),
     ),
     CanonicalTest(
         "VLDL",
@@ -119,7 +119,7 @@ CANONICAL_TESTS: tuple[CanonicalTest, ...] = (
         "mg/dL",
         None,
         40,
-        ("v.l.d.l cholesterol", "vldl cholesterol", "vldl"),
+        ("v.l.d.l cholesterol", "v.l.d.l cholestrol", "vldl cholesterol", "vldl"),
     ),
     CanonicalTest("TRIG", "Triglycerides", "heart", "mg/dL", None, 150, ("trig", "triglycerides")),
     # --- Kidney (§24) ---
@@ -440,6 +440,7 @@ CANONICAL_TESTS: tuple[CanonicalTest, ...] = (
             "prostate specific antigen (total)",
             "prostate specific antigen",
             "prostate-specific antigen",
+            "prostatic specific antigen",
             "psa",
         ),
     ),

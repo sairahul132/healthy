@@ -154,7 +154,7 @@ app/s/[token]/        recipient-facing share view — public, no patient session
 components/ui/        design-system primitives (Button, Field, Card, StatusBadge, OtpInput, Avatar, loading/empty/error states)
 components/layout/    Sidebar, Topbar, AppShell, Logo, nav config
 components/auth/      IdentifierForm, OtpForm
-components/dashboard/ IdentityCard, QuickActions, DataCompleteness
+components/dashboard/ HomeOverview, NewUserHome
 components/reports/   ReportCard, ReportDetail, ResultRow, UploadDropzone, ProcessingStatus
 components/timeline/  TimelineItem
 components/health/    CategoryDetail, TrendChart

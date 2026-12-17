@@ -67,6 +67,10 @@ class TrendPointResponse(CamelModel):
     unit: str
     collection_date: date | None
     status: ClinicalStatusResponse
+    # The range printed on this result's own report (scaled to `unit`), so a
+    # reading is always shown against the range it was judged by.
+    reference_low: float | None = None
+    reference_high: float | None = None
 
 
 class TestTrendResponse(CamelModel):

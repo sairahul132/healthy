@@ -9,7 +9,7 @@ import re
 from datetime import date, datetime
 
 _COLLECTION_DATE_RE = re.compile(
-    r"(?:sample\s*collection|collected\s*on)\s*:?\s*(\d{1,2}[-\s][A-Za-z]{3}[-\s]\d{4})",
+    r"(?:sample\s*collection|collected\s*on)\s*:?\s*(\d{1,2}[-/\s][A-Za-z]{3}[-/\s]\d{4})",
     re.IGNORECASE,
 )
 
@@ -18,7 +18,7 @@ def extract_collection_date(text: str) -> date | None:
     match = _COLLECTION_DATE_RE.search(text)
     if match is None:
         return None
-    raw = re.sub(r"\s+", "-", match.group(1).strip())
+    raw = re.sub(r"[/\s]+", "-", match.group(1).strip())
     try:
         return datetime.strptime(raw, "%d-%b-%Y").date()
     except ValueError:

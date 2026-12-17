@@ -43,6 +43,8 @@
   --status-orange-tint: #f4e2c8;
   --status-red: #8b3a2e;
   --status-red-tint: #f2e0da;
+  --status-low: #7a4a6b;
+  --status-low-tint: #e9dde5;
   --status-neutral: #6b6752;
   --status-neutral-tint: #ede5cf;
 
@@ -86,6 +88,8 @@
     --status-orange-tint: #362913;
     --status-red: #d68f7f;
     --status-red-tint: #35211c;
+    --status-low: #c79ab8;
+    --status-low-tint: #2c2030;
     --status-neutral: #b8b39a;
     --status-neutral-tint: #1e2519;
 

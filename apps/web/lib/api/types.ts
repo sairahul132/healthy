@@ -165,6 +165,9 @@ export interface TrendPoint {
   unit: string;
   collectionDate: string | null;
   status: ClinicalStatus;
+  /** The range printed on this result's own report, in `unit`. */
+  referenceLow?: number | null;
+  referenceHigh?: number | null;
 }
 
 export interface TestTrend {

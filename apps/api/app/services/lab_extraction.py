@@ -38,12 +38,103 @@ _VALUE_SEARCH_WINDOW = 30  # chars — see module docstring
 # Comma-grouped ("8,300") or plain ("22.9") — comma form must be tried first,
 # or the plain alternative would match just "8" and stop at the comma.
 _NUMBER = r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?"
-_VALUE_RE = re.compile(_NUMBER)
+# A result value never starts in the middle of a word. Without the lookbehind
+# the "1" of "HbA1c" (left over after the matched name, as in "Glycosylated
+# Haemoglobin( HbA1c ) 6.3") or the "8" of a "Tosoh G8" analyser line is read
+# as the result.
+_VALUE_RE = re.compile(rf"(?<![A-Za-z0-9.,])(?:{_NUMBER})")
 _RANGE_RE = re.compile(rf"({_NUMBER})\s*(?:-|to|–|—)\s*({_NUMBER})")
 _UPPER_ONLY_RE = re.compile(rf"(?:up\s*to|<=?)\s*({_NUMBER})", re.IGNORECASE)
 _LOWER_ONLY_RE = re.compile(rf"(?:>=?|above|greater than)\s*({_NUMBER})", re.IGNORECASE)
-_UNIT_RE = re.compile(r"[A-Za-zµ%^./0-9]{1,15}")
+# "cu mm" is one unit despite its space ("Cells/cu mm", "lakhs/cu mm").
+_UNIT_RE = re.compile(r"[A-Za-zµ%^./0-9]{1,15}(?:(?<=/cu)\s*mm\b)?")
+# PDF artefacts that otherwise break unit and label matching: non-breaking
+# spaces and typographic ligatures ("Su\ufb03ciency").
+_PDF_CHARS = str.maketrans({"\xa0": " ", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi"})
+
+_DEMOGRAPHICS_RE = re.compile(
+    r"age\s*/\s*(?:gender|sex)\s*:\s*(\d{1,3})\s*y[^/\n]*/\s*(male|female)\b", re.IGNORECASE
+)
+_SEX_LABELS = {"male": r"(?:male|men)", "female": r"(?:female|women)"}
+# Labels a tiered table puts on its healthy band, most specific first.
+_HEALTHY_LABELS = (
+    r"sufficiency",
+    r"optimal",
+    r"desirable(?:\s*level)?",
+    r"non[-\s]?diabetic(?:\s*adults)?",
+    r"normal",
+    r"adults?",
+)
+_ANY_RANGE = (
+    rf"(?:(?:{_NUMBER})\s*(?:-|to|–|—)\s*(?:{_NUMBER})"
+    rf"|(?:up\s*to|<=?|>=?)\s*(?:{_NUMBER}))"
+)
+_AGE_TIER_RE = re.compile(
+    rf"(\d{{1,3}})\s*-\s*(\d{{1,3}})\s*y(?:ea)?rs?\s*:\s*({_ANY_RANGE})", re.IGNORECASE
+)
+_RANGE_BLOCK_END_RE = re.compile(
+    r"^(?:interpretation|comment|note|name\s*:|method\s*:|-{3,}|mr\.|dr\.)", re.IGNORECASE
+)
+_RANGE_BLOCK_LINES = 12
+_DOTTED_THOUSANDS_RE = re.compile(r"\d{1,3}\.\d{3}")
+
+
+@dataclass(frozen=True)
+class _Patient:
+    age: int | None = None
+    sex: str | None = None
+
+
+def _read_patient(text: str) -> _Patient:
+    match = _DEMOGRAPHICS_RE.search(text)
+    if match is None:
+        return _Patient()
+    return _Patient(age=int(match.group(1)), sex=match.group(2).lower())
+
+
+def _range_block(lines: list[str], value_index: int) -> str:
+    """The value's line plus the lines that continue its reference table."""
+    block = [lines[value_index]]
+    for line in lines[value_index + 1 : value_index + _RANGE_BLOCK_LINES]:
+        if _RANGE_BLOCK_END_RE.match(line) or match_canonical_test(line) is not None:
+            break
+        block.append(line)
+    return "\n".join(block)
+
+
+def _labelled_range(block: str, patient: _Patient) -> str | None:
+    """The range the report itself marks as applying to this patient: by sex,
+    then by age bracket, then by a "normal"-type label."""
+
+    def after(label: str) -> str | None:
+        # PDF text often glues a label to the previous unit ("mg/dLOptimal").
+        found = re.search(
+            rf"(?:(?<![A-Za-z])|(?<=/dl)){label}(?![A-Za-z])\s*:?\s*({_ANY_RANGE})",
+            block,
+            re.IGNORECASE,
+        )
+        return found.group(1) if found else None
+
+    if patient.sex and (by_sex := after(_SEX_LABELS[patient.sex])):
+        return by_sex
+    if patient.age is not None:
+        for tier in _AGE_TIER_RE.finditer(block):
+            if int(tier.group(1)) <= patient.age <= int(tier.group(2)):
+                return tier.group(3)
+    # "Low :<36 ... Desirable :>60" (HDL): higher is better, so only a floor.
+    floor = re.search(rf"low\s*:\s*<\s*({_NUMBER})", block, re.IGNORECASE)
+    if floor and re.search(r"desirable(?:\s*level)?\s*:\s*>", block, re.IGNORECASE):
+        return f">= {floor.group(1)}"
+    for label in _HEALTHY_LABELS:
+        if found := after(label):
+            return found
+    return None
+
 _METHOD_LINE_RE = re.compile(r"^\(?\s*method\b", re.IGNORECASE)
+# The demographics block that opens each page. A value search that reaches it
+# has run off the end of the previous page, and "Age/Gender : 31Y" would be
+# read as the result.
+_PATIENT_HEADER_RE = re.compile(r"^(patient\s*name|age\s*/\s*(gender|sex))\b", re.IGNORECASE)
 _COLUMN_HEADER_RE = re.compile(r"investigation.*result.*range", re.IGNORECASE)
 
 
@@ -64,6 +155,8 @@ class ExtractedResult:
 
 
 def extract_results(text: str) -> list[ExtractedResult]:
+    text = text.translate(_PDF_CHARS)
+    patient = _read_patient(text)
     lines = [line.strip() for line in text.splitlines()]
     results: list[ExtractedResult] = []
     seen_codes: set[str] = set()
@@ -81,14 +174,23 @@ def extract_results(text: str) -> list[ExtractedResult]:
             continue
 
         match_len = _match_prefix_len(line, canonical)
+        value_index = index
         parsed = _parse_value_line(line[match_len:], canonical)
         if parsed is None:
-            parsed = _parse_lookahead(lines, index, canonical)
+            found = _parse_lookahead(lines, index, canonical)
+            if found is not None:
+                value_index, parsed = found
         if parsed is None:
             continue
 
         value, unit, reference_low, reference_high, reference_text, confidence = parsed
         seen_codes.add(canonical.code)
+
+        block = _range_block(lines, value_index)
+        if labelled := _labelled_range(block, patient):
+            reference_low, reference_high, reference_text, _ = _parse_reference_range(
+                labelled, canonical, trust_registry_fallback=False
+            )
         results.append(
             ExtractedResult(
                 test_name=line[:match_len].strip(),
@@ -106,7 +208,7 @@ def extract_results(text: str) -> list[ExtractedResult]:
 
 def _parse_lookahead(
     lines: list[str], index: int, canonical: CanonicalTest
-) -> tuple[float, str, float | None, float | None, str, float] | None:
+) -> tuple[int, tuple[float, str, float | None, float | None, str, float]] | None:
     """The test name and its value are on separate lines when a "(Method:
     ...)" annotation — or even a second, near-duplicate name line (e.g. a
     section header "Aldosterone" immediately followed by an investigation
@@ -120,11 +222,13 @@ def _parse_lookahead(
         if index + offset >= len(lines):
             break
         candidate = lines[index + offset]
+        if _PATIENT_HEADER_RE.match(candidate):
+            break
         if not candidate or _METHOD_LINE_RE.match(candidate):
             continue
         parsed = _parse_value_line(candidate, canonical)
         if parsed is not None:
-            return parsed
+            return index + offset, parsed
     return None
 
 
@@ -163,6 +267,15 @@ def _parse_value_line(
         after_value, canonical, trust_registry_fallback=trust_registry_fallback
     )
     confidence += range_confidence
+
+    # "7.100 cells/cu mm 4,000 - 10,000": the dot separates thousands.
+    if (
+        _DOTTED_THOUSANDS_RE.fullmatch(value_match.group(0))
+        and reference_low is not None
+        and reference_high is not None
+        and min(reference_low, reference_high) >= 1000
+    ):
+        value = float(value_match.group(0).replace(".", ""))
 
     return (
         value,

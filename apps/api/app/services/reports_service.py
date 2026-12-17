@@ -15,7 +15,7 @@ from app.core.canonical_tests import get_by_code
 from app.core.clinical_rules import compute_clinical_status
 from app.core.errors import NotFoundError, ValidationAppError
 from app.core.health_categories import HEALTH_CATEGORY_IDS
-from app.core.unit_normalization import normalize
+from app.core.unit_normalization import conversion_factor, normalize
 from app.db.models import (
     LabReport,
     LabResult,
@@ -127,6 +127,14 @@ def _sniff_mime(data: bytes, filename: str, declared_content_type: str) -> str |
             return None
         return "text/plain" if suffix == "txt" else "text/csv"
     return None
+
+
+def _scaled(limit: float | None, result: LabResult, in_canonical, code: str) -> float | None:
+    """A result's own reference limit expressed in the same unit as its plotted value."""
+    if limit is None:
+        return None
+    factor = conversion_factor(code, result.unit) if in_canonical(result) else 1.0
+    return round(limit * factor, 4)
 
 
 class ReportsService:
@@ -516,27 +524,43 @@ class ReportsService:
                 continue
             ordered = sorted(items, key=lambda r: r.collection_date or date.min)
             latest = ordered[-1]
+            # Plot every point in the canonical unit so readings reported in
+            # different units (cells/µL vs 10^3/µL, lakhs vs 10^3/µL) share one
+            # axis; the reference range is scaled by the same factor.
+            def in_canonical(r: LabResult, _unit: str = canonical.unit) -> bool:
+                return r.normalized_unit == _unit and r.normalized_value is not None
+
+            scale = conversion_factor(code, latest.unit) if in_canonical(latest) else 1.0
+            low, high = latest.reference_low, latest.reference_high
+            ref_low = None if low is None else round(low * scale, 4)
+            ref_high = None if high is None else round(high * scale, 4)
             trends.append(
                 TestTrendResponse(
                     canonical_test_name=canonical.name,
                     canonical_code=code,
                     category=canonical.category,
-                    unit=canonical.unit,
-                    reference_low=latest.reference_low,
-                    reference_high=latest.reference_high,
-                    reference_text=latest.reference_text,
+                    unit=canonical.unit if in_canonical(latest) else latest.unit,
+                    reference_low=ref_low,
+                    reference_high=ref_high,
+                    reference_text=(
+                        latest.reference_text
+                        if scale == 1.0 or ref_low is None or ref_high is None
+                        else f"{ref_low:g} - {ref_high:g}"
+                    ),
                     points=[
                         TrendPointResponse(
                             id=str(r.id),
                             report_id=str(r.report_id),
-                            value=r.value,
-                            unit=r.unit,
+                            value=r.normalized_value if in_canonical(r) else r.value,
+                            unit=canonical.unit if in_canonical(r) else r.unit,
                             collection_date=r.collection_date,
                             status=ClinicalStatusResponse(
                                 direction=r.status_direction,
                                 severity=r.status_severity,
                                 label=r.status_label,
                             ),
+                            reference_low=_scaled(r.reference_low, r, in_canonical, code),
+                            reference_high=_scaled(r.reference_high, r, in_canonical, code),
                         )
                         for r in ordered
                     ],

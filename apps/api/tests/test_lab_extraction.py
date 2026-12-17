@@ -7,6 +7,8 @@ None of this uses real patient documents — every fixture below is
 hand-written to reproduce a specific real-world formatting quirk.
 """
 
+import pytest
+
 from app.services.lab_extraction import extract_results
 
 
@@ -101,7 +103,7 @@ def test_mismatched_unit_prefers_documents_own_range_over_registry_default():
     results = extract_results(text)
     plt = _by_code(results, "PLT")
     assert plt.value == 2.41
-    assert plt.unit == "lakhs/cu"
+    assert plt.unit == "lakhs/cu mm"
     assert plt.reference_low == 1.50
     assert plt.reference_high == 4.50
 
@@ -133,3 +135,90 @@ def test_new_registry_entries_are_matched():
     results = extract_results(text)
     codes = {r.canonical.code for r in results}
     assert {"RBC", "MCV", "NA", "GGT"} <= codes
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Glycosylated Haemoglobin( HbA1c )     6.3 *  % Non-Diabetic < 5.6 %", 6.3),
+        (
+            "HbA1c - Glycosylated Hemoglobin\nHba1c (Glycosylated Hemoglobin)\n"
+            "Method: HPLC\nMachine: Tosoh G8\n5.70 % 4.2 - 5.7",
+            5.7,
+        ),
+    ],
+)
+def test_digits_inside_a_word_are_not_read_as_the_result(text: str, expected: float) -> None:
+    [result] = [r for r in extract_results(text) if r.canonical.code == "HBA1C"]
+    assert result.value == expected
+    assert result.unit == "%"
+
+
+def test_prostatic_spelling_of_psa_is_recognized_past_a_machine_line() -> None:
+    text = (
+        "PROSTATIC SPECIFIC ANTIGEN (PSA\nTOTAL)\nMethod: CLIA\n"
+        "Machine: Siemens Atellica IM1300\n0.59 ng/mL 0.01 - 4.0"
+    )
+    psa = _by_code(extract_results(text), "PSA")
+    assert (psa.value, psa.reference_low, psa.reference_high) == (0.59, 0.01, 4.0)
+
+
+def test_does_not_read_patient_age_from_next_page_header_as_a_value() -> None:
+    text = """B12 deficiency
+Celiac disease
+Patient Name : Test Patient
+Age/Gender : 31Y 0M 0D /Male
+
+Vitamin B12
+VITAMIN B12
+Method: CLIA
+Machine: Siemen Centaur XP
+181 pg/ml 211 - 912
+"""
+    [result] = extract_results(text)
+    assert (result.value, result.unit) == (181, "pg/ml")
+    assert (result.reference_low, result.reference_high) == (211, 912)
+
+
+def _one(text: str):
+    [result] = extract_results(text)
+    return result
+
+
+def test_reads_dotted_thousands_and_full_cu_mm_unit() -> None:
+    result = _one("WBC Cout     7.100  Cells/cu mm 4,000 - 10,000")
+    assert (result.value, result.unit) == (7100, "Cells/cu mm")
+
+
+@pytest.mark.parametrize(("sex", "expected"), [("MALE", (13.5, 17.5)), ("FEMALE", (12, 16))])
+def test_picks_the_range_for_the_patients_sex(sex: str, expected: tuple[float, float]) -> None:
+    result = _one(
+        f"Age/Gender: 52YEARS/{sex}\nHaemoglobin     10.0\xa0 g/dl Male : 13.5 - 17.5\n"
+        "Female : 12.0- 16.0"
+    )
+    assert (result.reference_low, result.reference_high) == expected
+    assert result.unit == "g/dl"
+
+
+def test_picks_the_range_for_the_patients_age() -> None:
+    result = _one(
+        "Age/Gender: 52YEARS/FEMALE\nTriIodothyronine Total (TT3)\n(Method :CLIA )\n"
+        "    130.25  ng/dL 1 - 5 Yrs :105-269 ng/dL\n16 - 50 Yrs :70-210 ng/dL\n"
+        "51 - 90 Yrs :40-181 ng/dL"
+    )
+    assert (result.reference_low, result.reference_high) == (40, 181)
+
+
+def test_picks_the_sufficient_tier() -> None:
+    result = _one(
+        "Vitamin D Total 25,OH\n(Method :CLIA )\n    23.69 *  ng/ml De\ufb01ciency :<20\n"
+        "Insu\ufb03ciency :20-30 \nSu\ufb03ciency :30- 100 \nToxicity:> 100"
+    )
+    assert (result.reference_low, result.reference_high) == (30, 100)
+
+
+def test_gives_hdl_a_floor_only() -> None:
+    result = _one(
+        "H.D.L CHOLESTROL\n    49  mg/dL Low :<36 mg/dLOptimal :36-60Desirable Level :>60"
+    )
+    assert (result.reference_low, result.reference_high) == (36, None)
